@@ -62,3 +62,20 @@ def test_incomplete_transport_cleanup_is_not_reported_ready(monkeypatch):
     monkeypatch.setattr(cua_backend_session, "_CuaDriverSession", lambda ignored: session)
     result = canary._tool_session_readiness()
     assert not result["ready"] and result["cleanup"] == "incomplete"
+
+
+def test_probe_failure_still_attempts_both_cleanup_operations(monkeypatch, caplog):
+    from tools.computer_use import cua_backend_session
+    bridge = Mock(_thread=SimpleNamespace(is_alive=lambda: False))
+    session = Mock(_lifecycle_future=SimpleNamespace(done=lambda: True))
+    session.call_tool.side_effect = RuntimeError("synthetic metadata failure")
+    session.stop.side_effect = RuntimeError("synthetic cleanup failure")
+    monkeypatch.setattr(cua_backend_session, "_AsyncBridge", lambda: bridge)
+    monkeypatch.setattr(cua_backend_session, "_CuaDriverSession", lambda ignored: session)
+    result = canary._tool_session_readiness()
+    assert not result["ready"] and result["cleanup"] == "incomplete"
+    assert result["error_class"] == "RuntimeError"
+    session.stop.assert_called_once_with()
+    bridge.stop.assert_called_once_with()
+    assert len(caplog.records) == 2
+    assert all(record.exc_info for record in caplog.records)

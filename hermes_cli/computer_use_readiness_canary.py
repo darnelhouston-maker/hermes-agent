@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import logging
 import os
 import socket
 import subprocess
@@ -335,6 +336,7 @@ def _tool_session_readiness() -> dict[str, Any]:
             raise RuntimeError("desktop_metadata_probe_failed")
         phase = "ready"
     except Exception as exc:
+        logging.getLogger(__name__).exception("Private diagnostic session failed")
         error = type(exc).__name__
         phase = str(getattr(session, "_startup_phase", phase))
     finally:
@@ -342,6 +344,7 @@ def _tool_session_readiness() -> dict[str, Any]:
             try:
                 operation()
             except Exception as exc:
+                logging.getLogger(__name__).exception("Private diagnostic session cleanup failed")
                 cleanup_errors.append(type(exc).__name__)
     cleanup = not cleanup_errors and (future is None or future.done()) and (thread is None or not thread.is_alive())
     return {"ready": error is None and phase == "ready" and cleanup,
