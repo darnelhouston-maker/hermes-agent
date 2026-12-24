@@ -11,6 +11,8 @@ from hermes_cli import computer_use_readiness_canary as canary
 
 @pytest.fixture
 def healthy_doctor(monkeypatch):
+    from gateway import host_attach
+    monkeypatch.setattr(host_attach, "host_gateway_serving", lambda *a, **kw: None)
     payload = {"hermes_driver_overall": "ok", "hermes_identity": {"cli_version": "fixture"},
                "hermes_session_readiness": {"ready": True, "phase": "ready", "cleanup": "complete"}}
     monkeypatch.setattr(canary.subprocess, "run", Mock(return_value=SimpleNamespace(
@@ -34,11 +36,10 @@ def test_canary_checks_exact_named_home_gateway_metadata(
     tmp_path, monkeypatch, healthy_doctor, case, current, owner, reason,
 ):
     from gateway import control_socket
-    from hermes_cli import gateway_windows_session
     from hermes_platform import host
 
     home = tmp_path / "profiles" / "worker"
-    monkeypatch.setattr(gateway_windows_session, "_requires_local_desktop", lambda target: True)
+    monkeypatch.setattr(canary, "_requires_local_desktop", lambda target: True)
     identity = {"pid": 7476, "hermes_home": str(home)}
     if case == "foreign_home":
         identity["hermes_home"] = str(tmp_path)
@@ -58,7 +59,7 @@ def test_canary_checks_exact_named_home_gateway_metadata(
     assert context["reason"] == reason
     assert context["status"] == ("pass" if reason is None else "not-checked" if case == "missing" else "fail")
     if case in {"valid", "session0", "canary0", "mismatch", "unknown", "self_unknown"}:
-        assert sessions.call_args_list == [call(), call(7476)]
+        assert sessions.call_args_list == [call(None), call(7476)]
         assert context["gateway_pid"] == 7476
     else:
         sessions.assert_not_called()
@@ -87,9 +88,7 @@ def test_remote_headless_canary_does_not_require_local_gateway(
 @pytest.mark.platforms("windows")
 def test_unreadable_target_config_cannot_vouch_for_gateway(tmp_path, monkeypatch, healthy_doctor):
     from gateway import control_socket
-    from hermes_cli import gateway_windows_session
-
-    monkeypatch.setattr(gateway_windows_session, "_requires_local_desktop", Mock(side_effect=OSError("unreadable")))
+    monkeypatch.setattr(canary, "_requires_local_desktop", Mock(side_effect=OSError("unreadable")))
     identify = Mock()
     monkeypatch.setattr(control_socket, "identify_gateway", identify)
     result = canary._probe("worker", tmp_path, timeout=1)

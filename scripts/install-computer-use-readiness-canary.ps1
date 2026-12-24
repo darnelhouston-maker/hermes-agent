@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory = $true)][string]$HermesExe,
     [Parameter(Mandatory = $true)][string]$RunnerPath,
-    [Parameter(Mandatory = $true)][string]$HermesHome
+    [Parameter(Mandatory = $true)][string]$HermesHome,
+    [string]$RuntimeConfig,
+    [string]$CanarySource,
+    [string]$DriverPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,7 +17,23 @@ Copy-Item -LiteralPath $RunnerPath -Destination $temporary -Force
 Move-Item -LiteralPath $temporary -Destination $stableRunner -Force
 
 $powerShell = (Get-Process -Id $PID).Path
-$arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -HermesExe "{1}" -HermesHome "{2}"' -f $stableRunner, $HermesExe, $HermesHome)
+$arguments = ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -HermesExe "{1}" -HermesHome "{2}"' -f $stableRunner, $HermesExe, $HermesHome)
+$existing = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+$previous = if ($existing) { $existing.Actions.Arguments -join ' ' } else { '' }
+if (-not $RuntimeConfig) {
+    if ($previous -match '-RuntimeConfig "([^"]+)"') { $RuntimeConfig = $Matches[1] }
+}
+if (-not $DriverPath) {
+    if ($env:HERMES_CUA_DRIVER_CMD) { $DriverPath = $env:HERMES_CUA_DRIVER_CMD }
+    elseif ($previous -match '-DriverPath "([^"]+)"') { $DriverPath = $Matches[1] }
+}
+if ($RuntimeConfig) {
+    if (-not $CanarySource) {
+        $CanarySource = Join-Path (Split-Path $PSScriptRoot) 'hermes_cli\computer_use_readiness_canary.py'
+    }
+    $arguments += (' -RuntimeConfig "{0}" -CanarySource "{1}"' -f $RuntimeConfig, $CanarySource)
+}
+if ($DriverPath) { $arguments += (' -DriverPath "{0}"' -f $DriverPath) }
 $action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
     -RepetitionInterval (New-TimeSpan -Minutes 15)
